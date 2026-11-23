@@ -35,9 +35,13 @@ import java.util.Collections;
 import java.net.Proxy;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
+import java.time.Duration;
+import java.time.DayOfWeek;
 
 interface CommandExecutor {
-    public List<BaseRequest> run(Message message);
+    public List<BaseRequest> run(Message message) throws IOException, ScheduleException;
 }
 
 class CommandDescriptor {
@@ -84,6 +88,10 @@ enum Day {
         case 6: return Sunday;
         }
         return null;
+    }
+
+    public static Day fromDayOfWeek(DayOfWeek d) {
+        return fromNumber(d.ordinal());
     }
 }
 
@@ -147,13 +155,33 @@ class DaySchedule {
     }
 }
 
+class WeekSchedule extends EnumMap<Day, DaySchedule> {
+    public WeekSchedule() {
+        super(Day.class);
+    }
+
+    public List<BaseRequest> sendDay(long id, Day day) {
+        BaseRequest message = new SendMessage(id, "*" + day + "*\n" + get(day))
+            .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
+            .parseMode(ParseMode.MarkdownV2);
+        return List.of(message);
+    }
+
+    public List<BaseRequest> send(long id) {
+        return entrySet().stream()
+            .filter(kv -> !kv.getValue().getLessons().isEmpty())
+            .flatMap(kv -> sendDay(id, kv.getKey()).stream())
+            .collect(Collectors.toList());
+    }
+}
+
 class GroupSchedule {
-    private EnumMap<Day, DaySchedule> evenWeekDays;
-    private EnumMap<Day, DaySchedule> oddWeekDays;
+    private WeekSchedule evenWeekDays;
+    private WeekSchedule oddWeekDays;
 
     public GroupSchedule(EnumMap<Day, DaySchedule> days) {
-        evenWeekDays = new EnumMap<>(Day.class);
-        oddWeekDays = new EnumMap<>(Day.class);
+        evenWeekDays = new WeekSchedule();
+        oddWeekDays = new WeekSchedule();
 
         for (Map.Entry<Day, DaySchedule> entry : days.entrySet()) {
             Day day = entry.getKey();
@@ -170,18 +198,26 @@ class GroupSchedule {
         }
     }
 
-    public EnumMap<Day, DaySchedule> getEvenWeek() {
-        return evenWeekDays;
+    public WeekSchedule getWeek(String week) {
+        return getWeek(Integer.parseInt(week));
     }
 
-    public EnumMap<Day, DaySchedule> getOddWeek() {
-        return oddWeekDays;
+    public WeekSchedule getWeek(int week) {
+        return week == 2 ? evenWeekDays
+            : week == 1 ? oddWeekDays
+            : null;
     }
 
     @Override
     public String toString() {
         return "even(" + evenWeekDays + "), "
             + "odd(" + oddWeekDays + ")";
+    }
+}
+
+class ScheduleException extends Exception {
+    public ScheduleException(String message) {
+        super(message);
     }
 }
 
@@ -200,28 +236,52 @@ class GroupScheduleDeserializer implements JsonDeserializer<GroupSchedule> {
     }
 }
 
-class ScheduleRequester {
+interface ScheduleProvider {
+    public default GroupSchedule getGroupSchedule(String group) throws ScheduleException, IOException {
+        return getGroupSchedule(Integer.parseInt(group));
+    }
+
+    public LocalDateTime getCurrentSemesterStart() throws ScheduleException, IOException;
+    public GroupSchedule getGroupSchedule(int group) throws ScheduleException, IOException;
+}
+
+class ScheduleRequester implements ScheduleProvider {
     private final OkHttpClient client;
     private final Gson gson;
 
     // TODO: cache
 
-    private ScheduleRequester() {
-        gson   = new GsonBuilder()
+    public ScheduleRequester() {
+        gson = new GsonBuilder()
             .registerTypeAdapter(GroupSchedule.class, new GroupScheduleDeserializer())
             .create();
         client = new OkHttpClient();
     }
 
-    private static ScheduleRequester instance;
+    @Override
+    public LocalDateTime getCurrentSemesterStart() throws ScheduleException, IOException {
+        Request request = new Request.Builder()
+            .url("https://digital.etu.ru/api/mobile/semester?season=current&year=current&scheduleId=publicated")
+            .build();
 
-    public static ScheduleRequester getInstance() {
-        if (instance == null)
-            instance = new ScheduleRequester();
-        return instance;
+        JsonObject jsonBody;
+
+        try (Response response = client.newCall(request).execute()) {
+            jsonBody = gson.fromJson(response.body().string(), JsonObject.class);
+        }
+
+        JsonElement startDate = jsonBody.get("startDate");
+        if (startDate == null) throw new ScheduleException("API changed");
+        if (!startDate.isJsonPrimitive()) throw new ScheduleException("API changed");
+        try {
+            return ZonedDateTime.parse(startDate.getAsString()).toLocalDateTime();
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new ScheduleException("API changed");
+        }
     }
 
-    public GroupSchedule getGroupSchedule(int group) throws IOException {
+    @Override
+    public GroupSchedule getGroupSchedule(int group) throws ScheduleException, IOException {
         Map<Integer, GroupSchedule> sched;
         Request request = new Request.Builder()
             .url("https://digital.etu.ru/api/mobile/schedule?groupNumber=" + group)
@@ -232,13 +292,37 @@ class ScheduleRequester {
             sched = gson.fromJson(response.body().string(), schedType);
         }
 
-        return sched.get(group);
+        GroupSchedule groupSched = sched.get(group);
+        if (groupSched == null) throw new ScheduleException("no such group " + group);
+        return groupSched;
+    }
+}
+
+class AllWeekScheduleCommand implements CommandExecutor {
+    private final ScheduleProvider provider;
+
+    public AllWeekScheduleCommand(ScheduleProvider provider) {
+        this.provider = provider;
+    }
+
+    @Override
+    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+        String[] command = msg.text().split(" ");
+        if (command.length < 3)
+            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " weekNumber groupNumber"));
+
+        return provider
+            .getGroupSchedule(command[2])
+            .getWeek(command[1])
+            .send(msg.chat().id());
     }
 }
 
 public class Main {
     private final Map<String, CommandDescriptor> commands;
     private final TelegramBot bot;
+
+    private final ScheduleProvider schedProvider;
 
     private Main() {
         String token = System.getenv("TOKEN");
@@ -259,6 +343,7 @@ public class Main {
 
         bot = new TelegramBot.Builder(token).okHttpClient(builder.build()).build();
         commands = new HashMap<>();
+        schedProvider = new ScheduleRequester();
     }
 
     private void registerCommand(String command, String description, CommandExecutor executor) {
@@ -281,11 +366,21 @@ public class Main {
             .stream()
             .findFirst()
             .flatMap(e -> Optional.ofNullable(commands.get(e)))
-            .flatMap(c -> c.executor
-                       .run(message).stream()
-                       .map(r -> bot.execute(r))
-                       .filter(r -> !r.isOk())
-                       .findFirst())
+            .flatMap(c -> {
+                    try {
+                        return c.executor.run(message)
+                            .stream()
+                            .map(r -> bot.execute(r))
+                            .filter(r -> !r.isOk())
+                            .findFirst();
+                    } catch (IOException e) {
+                        System.err.println(e);
+                        return Optional.empty();
+                    } catch (ScheduleException|NumberFormatException e) {
+                        return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())))
+                            .filter(r -> !r.isOk());
+                    }
+                })
             .ifPresent(r -> System.err.println(r.description()));
     }
 
@@ -300,31 +395,22 @@ public class Main {
 
     private void run() {
         registerCommand("/near_lesson", "Ближайшая пара", (msg) -> List.of(new SendMessage(msg.chat().id(), "hello")));
-        registerCommand("/all", "Расписание на всю неделю", (msg) -> {
+        registerCommand("/all", "Расписание на всю неделю", new AllWeekScheduleCommand(schedProvider));
+        registerCommand("/tomorrow", "Расписание на завтра", (msg) -> {
                 String[] command = msg.text().split(" ");
-                if (command.length < 3) return List.of(new SendMessage(msg.chat().id(), "bruh"));
-                ScheduleRequester sr = ScheduleRequester.getInstance();
-                try {
-                    GroupSchedule sched = sr.getGroupSchedule(Integer.parseInt(command[2]));
-                    EnumMap<Day, DaySchedule> week;
-                    switch (command[1]) {
-                    case "1": week = sched.getOddWeek(); break;
-                    case "2": week = sched.getEvenWeek(); break;
-                    default:
-                        return List.of(new SendMessage(msg.chat().id(), "Week number is expected to be either \"1\" or \"2\""));
-                    }
+                if (command.length < 2)
+                    return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
 
-                    return week.entrySet().stream()
-                        .filter(kv -> !kv.getValue().getLessons().isEmpty())
-                        .map(kv -> new SendMessage(msg.chat().id(), "*" + kv.getKey() + "*\n" + kv.getValue())
-                             .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
-                             .parseMode(ParseMode.MarkdownV2))
-                        .collect(Collectors.toList());
-                } catch (IOException|NumberFormatException e) {
-                    return List.of(new SendMessage(msg.chat().id(), e.toString()));
-                }
+
+                LocalDateTime now = LocalDateTime.now();
+                LocalDateTime semesterStart = schedProvider.getCurrentSemesterStart();
+                bot.execute(new SendMessage(msg.chat().id(), Duration.between(semesterStart, now).toDays()+""));
+                int weekNumber = (int)(Duration.between(semesterStart, now).toDays()/7)&1 + 1;
+                System.out.printf("Week number: " + weekNumber);
+                WeekSchedule week = schedProvider.getGroupSchedule(Integer.parseInt(command[1]))
+                    .getWeek(weekNumber);
+                return week.sendDay(msg.chat().id(), Day.fromDayOfWeek(now.getDayOfWeek().plus(1)));
             });
-
 
         bot.execute(new SetMyCommands(commands
             .entrySet()
