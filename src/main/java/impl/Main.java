@@ -401,12 +401,9 @@ public class Main {
                 if (command.length < 2)
                     return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
 
-
                 LocalDateTime now = LocalDateTime.now();
                 LocalDateTime semesterStart = schedProvider.getCurrentSemesterStart();
-                bot.execute(new SendMessage(msg.chat().id(), Duration.between(semesterStart, now).toDays()+""));
-                int weekNumber = (int)(Duration.between(semesterStart, now).toDays()/7)&1 + 1;
-                System.out.printf("Week number: " + weekNumber);
+                int weekNumber = 2 - (int)(Duration.between(semesterStart, now).toDays()/7)&1;
                 WeekSchedule week = schedProvider.getGroupSchedule(Integer.parseInt(command[1]))
                     .getWeek(weekNumber);
                 return week.sendDay(msg.chat().id(), Day.fromDayOfWeek(now.getDayOfWeek().plus(1)));
