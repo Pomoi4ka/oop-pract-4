@@ -238,15 +238,24 @@ class GroupSchedule {
     }
 
     private int getWeekNumber(LocalDateTime semesterStart) {
-        return 1 + (int)((Duration.between(semesterStart, LocalDateTime.now()).toDays()/7)&1);
+        return getWeekNumber(semesterStart, LocalDateTime.now());
+    }
+
+    private int getWeekNumber(LocalDateTime semesterStart, LocalDateTime at) {
+        return 1 + (int)((Duration.between(semesterStart, at).toDays()/7)&1);
     }
 
     public WeekSchedule getWeek(LocalDateTime semesterStart) throws ScheduleException {
-        return getWeek(getWeekNumber(semesterStart));
+        return getWeek(semesterStart, LocalDateTime.now());
+    }
+
+    public WeekSchedule getWeek(LocalDateTime semesterStart, LocalDateTime at) throws ScheduleException {
+        return getWeek(getWeekNumber(semesterStart, at));
     }
 
     public Lesson getNextLesson(LocalDateTime semesterStart) {
         LocalDateTime now = LocalDateTime.now();
+        // TODO: fix this
         int second = now.toLocalTime().toSecondOfDay() + (2 - getWeekNumber(semesterStart))*86400*7;
         Optional<Lesson> nextLesson;
 
@@ -412,9 +421,11 @@ class TomorrowCommand implements CommandExecutor {
         if (command.length < 2)
             return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
 
+        LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
+
         return provider.getGroupSchedule(Integer.parseInt(command[1]))
-            .getWeek(provider.getCurrentSemesterStart())
-            .sendDay(msg.chat().id(), Day.fromDayOfWeek(LocalDateTime.now().getDayOfWeek().plus(1)));
+            .getWeek(provider.getCurrentSemesterStart(), tomorrow)
+            .sendDay(msg.chat().id(), Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
     }
 }
 
@@ -500,9 +511,7 @@ public class Main {
 
     private void standardErrorHandler(TelegramException e) {
         if (e.response() != null) {
-            // got bad response from telegram
-            e.response().errorCode();
-            e.response().description();
+            System.err.println("telegram " + e.response().errorCode() + ": " + e.response().description());
         } else {
             // probably network error
             e.printStackTrace();
@@ -510,6 +519,9 @@ public class Main {
     }
 
     private void processMessage(Message message) {
+        if (message == null) return;
+        String text = message.text();
+        if (text == null) return;
         Arrays.asList(message.text().split(" "))
             .stream()
             .findFirst()
