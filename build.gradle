@@ -11,7 +11,7 @@ dependencies {
 }
 
 application {
-    mainClass = 'Main'
+    mainClass = 'impl.Main'
 }
 
 jar {
