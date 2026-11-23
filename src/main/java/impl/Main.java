@@ -16,6 +16,7 @@ import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonDeserializer;
 import com.google.gson.JsonDeserializationContext;
@@ -32,11 +33,14 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Collections;
+import java.util.function.BiFunction;
 import java.net.Proxy;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.time.ZoneId;
+import java.time.OffsetDateTime;
 import java.time.LocalDateTime;
-import java.time.ZonedDateTime;
+import java.time.LocalTime;
 import java.time.Duration;
 import java.time.DayOfWeek;
 
@@ -51,6 +55,12 @@ class CommandDescriptor {
     public CommandDescriptor(String description, CommandExecutor exec) {
         this.description = description;
         this.executor = exec;
+    }
+}
+
+class MarkdownUtilities {
+    public static String markdownAssEscaper(String s) {
+        return s.replaceAll("([_*\\[\\]()~`>#+\\-=|{}.!\\\\])", "\\\\$1");
     }
 }
 
@@ -91,7 +101,7 @@ enum Day {
     }
 
     public static Day fromDayOfWeek(DayOfWeek d) {
-        return fromNumber(d.ordinal());
+        return fromNumber(d.getValue() - 1);
     }
 }
 
@@ -114,16 +124,22 @@ class Lesson {
         this.endTimeSeconds = endTimeSeconds;
     }
 
-    private static String markdownAssEscaper(String s) {
-        return s.replaceAll("([_*\\[\\]()~`>#+\\-=|{}.!\\\\])", "\\\\$1");
+    public int getEndTimeSecs() {
+        return endTimeSeconds;
+    }
+
+    public int getStartTimeSecs() {
+        return startTimeSeconds;
     }
 
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
         if (room != null && !room.isEmpty())
-            sb.append("Ауд\\. " + markdownAssEscaper(room) + " — ");
-        sb.append(markdownAssEscaper(name) + " " + subjectType);
+            sb.append("Ауд\\. " + MarkdownUtilities.markdownAssEscaper(room) + " — ");
+        String startTime = LocalTime.ofSecondOfDay(startTimeSeconds).toString();
+        sb.append("\\(" + startTime + "\\) ");
+        sb.append(MarkdownUtilities.markdownAssEscaper(name) + " " + MarkdownUtilities.markdownAssEscaper(subjectType));
         if (url != null) sb.append("\\([ссылка]("+url+")\\)");
         return sb.toString();
     }
@@ -198,14 +214,44 @@ class GroupSchedule {
         }
     }
 
-    public WeekSchedule getWeek(String week) {
+    public WeekSchedule getWeek(String week) throws ScheduleException {
         return getWeek(Integer.parseInt(week));
     }
 
-    public WeekSchedule getWeek(int week) {
-        return week == 2 ? evenWeekDays
-            : week == 1 ? oddWeekDays
-            : null;
+    public WeekSchedule getWeek(int week) throws ScheduleException {
+        if (week == 2) return evenWeekDays;
+        if (week == 1) return oddWeekDays;
+        throw new ScheduleException("invalid week number " + week);
+    }
+
+    private int getWeekNumber(LocalDateTime semesterStart) {
+        return 1 + (int)((Duration.between(semesterStart, LocalDateTime.now()).toDays()/7)&1);
+    }
+
+    public WeekSchedule getWeek(LocalDateTime semesterStart) throws ScheduleException {
+        return getWeek(getWeekNumber(semesterStart));
+    }
+
+    public Lesson getNextLesson(LocalDateTime semesterStart) {
+        LocalDateTime now = LocalDateTime.now();
+        int second = now.toLocalTime().toSecondOfDay() + (2 - getWeekNumber(semesterStart))*86400*7;
+        Optional<Lesson> nextLesson;
+
+        BiFunction<WeekSchedule, Integer, Optional<Lesson>> lessonSelector = (x, weekSecond) -> x.entrySet()
+            .stream()
+            .map(kv -> kv.getValue().getLessons()
+                 .stream()
+                 .filter(l -> second < kv.getKey().ordinal()*86400 + l.getStartTimeSecs() + weekSecond*86400*7)
+                 .findFirst())
+            .filter(z -> z.isPresent())
+            .map(y -> y.get())
+            .findFirst();
+
+        nextLesson = lessonSelector.apply(evenWeekDays, 0);
+        if (nextLesson.isPresent()) return nextLesson.get();
+        nextLesson = lessonSelector.apply(oddWeekDays, 1);
+        if (nextLesson.isPresent()) return nextLesson.get();
+        return null;
     }
 
     @Override
@@ -218,6 +264,25 @@ class GroupSchedule {
 class ScheduleException extends Exception {
     public ScheduleException(String message) {
         super(message);
+    }
+
+    public ScheduleException(String message, Throwable cause) {
+        super(message, cause);
+    }
+}
+
+class LessonDeserializer implements JsonDeserializer<Lesson> {
+    @Override
+    public Lesson deserialize(JsonElement json, Type t, JsonDeserializationContext ctx) {
+        JsonObject obj = json.getAsJsonObject();
+        String name          = ctx.deserialize(obj.get("name"), String.class);
+        String room          = ctx.deserialize(obj.get("room"), String.class);
+        String url           = ctx.deserialize(obj.get("url"), String.class);
+        String subjectType   = ctx.deserialize(obj.get("subjectType"), String.class);
+        int week             = ctx.deserialize(obj.get("week"), Integer.class);
+        int startTimeSeconds = ctx.deserialize(obj.get("start_time_seconds"), Integer.class);
+        int endTimeSeconds   = ctx.deserialize(obj.get("end_time_seconds"), Integer.class);
+        return new Lesson(name, room, url, subjectType, week, startTimeSeconds, endTimeSeconds);
     }
 }
 
@@ -254,6 +319,7 @@ class ScheduleRequester implements ScheduleProvider {
     public ScheduleRequester() {
         gson = new GsonBuilder()
             .registerTypeAdapter(GroupSchedule.class, new GroupScheduleDeserializer())
+            .registerTypeAdapter(Lesson.class, new LessonDeserializer())
             .create();
         client = new OkHttpClient();
     }
@@ -270,13 +336,15 @@ class ScheduleRequester implements ScheduleProvider {
             jsonBody = gson.fromJson(response.body().string(), JsonObject.class);
         }
 
-        JsonElement startDate = jsonBody.get("startDate");
-        if (startDate == null) throw new ScheduleException("API changed");
-        if (!startDate.isJsonPrimitive()) throw new ScheduleException("API changed");
+        JsonPrimitive startDateJson = jsonBody.getAsJsonPrimitive("startDate");
+        if (startDateJson == null) throw new ScheduleException("API changed");
+        if (!startDateJson.isString()) throw new ScheduleException("API changed");
         try {
-            return ZonedDateTime.parse(startDate.getAsString()).toLocalDateTime();
+            return OffsetDateTime.parse(startDateJson.getAsString())
+                .atZoneSameInstant(ZoneId.of("Europe/Moscow"))
+                .toLocalDateTime();
         } catch (java.time.format.DateTimeParseException e) {
-            throw new ScheduleException("API changed");
+            throw new ScheduleException("API changed", e);
         }
     }
 
@@ -315,6 +383,25 @@ class AllWeekScheduleCommand implements CommandExecutor {
             .getGroupSchedule(command[2])
             .getWeek(command[1])
             .send(msg.chat().id());
+    }
+}
+
+class TomorrowCommand implements CommandExecutor {
+    private final ScheduleProvider provider;
+
+    public TomorrowCommand(ScheduleProvider provider) {
+        this.provider = provider;
+    }
+
+    @Override
+    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+        String[] command = msg.text().split(" ");
+        if (command.length < 2)
+            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
+
+        return provider.getGroupSchedule(Integer.parseInt(command[1]))
+            .getWeek(provider.getCurrentSemesterStart())
+            .sendDay(msg.chat().id(), Day.fromDayOfWeek(LocalDateTime.now().getDayOfWeek().plus(1)));
     }
 }
 
@@ -394,20 +481,22 @@ public class Main {
     }
 
     private void run() {
-        registerCommand("/near_lesson", "Ближайшая пара", (msg) -> List.of(new SendMessage(msg.chat().id(), "hello")));
-        registerCommand("/all", "Расписание на всю неделю", new AllWeekScheduleCommand(schedProvider));
-        registerCommand("/tomorrow", "Расписание на завтра", (msg) -> {
+        registerCommand("/near_lesson", "Ближайшая пара", (msg) -> {
                 String[] command = msg.text().split(" ");
                 if (command.length < 2)
                     return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
 
-                LocalDateTime now = LocalDateTime.now();
-                LocalDateTime semesterStart = schedProvider.getCurrentSemesterStart();
-                int weekNumber = 2 - (int)(Duration.between(semesterStart, now).toDays()/7)&1;
-                WeekSchedule week = schedProvider.getGroupSchedule(Integer.parseInt(command[1]))
-                    .getWeek(weekNumber);
-                return week.sendDay(msg.chat().id(), Day.fromDayOfWeek(now.getDayOfWeek().plus(1)));
+                Lesson lesson = schedProvider.getGroupSchedule(Integer.parseInt(command[1]))
+                    .getNextLesson(schedProvider.getCurrentSemesterStart());
+                if (lesson == null)
+                    return List.of(new SendMessage(msg.chat().id(), "Расписание пустое"));
+
+                return List.of(new SendMessage(msg.chat().id(), lesson.toString())
+                               .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
+                               .parseMode(ParseMode.MarkdownV2));
             });
+        registerCommand("/all", "Расписание на всю неделю", new AllWeekScheduleCommand(schedProvider));
+        registerCommand("/tomorrow", "Расписание на завтра", new TomorrowCommand(schedProvider));
 
         bot.execute(new SetMyCommands(commands
             .entrySet()
