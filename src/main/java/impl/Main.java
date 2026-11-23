@@ -29,6 +29,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Map;
+import java.util.Set;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -184,20 +185,31 @@ class DaySchedule {
     }
 }
 
-class WeekSchedule extends EnumMap<Day, DaySchedule> {
-    public WeekSchedule() {
-        super(Day.class);
+class WeekSchedule {
+    private EnumMap<Day, DaySchedule> days;
+
+    public WeekSchedule(EnumMap<Day, DaySchedule> days) {
+        this.days = days;
+    }
+
+    public Set<Map.Entry<Day, DaySchedule>> entrySet() {
+        return days.entrySet();
     }
 
     public List<BaseRequest> sendDay(long id, Day day) {
-        BaseRequest message = new SendMessage(id, "*" + day + "*\n" + get(day))
+        DaySchedule daySched = days.get(day);
+        String daySchedRender = (daySched == null || daySched.getLessons().isEmpty())
+            ? "Нет пар"
+            : daySched.toString();
+
+        BaseRequest message = new SendMessage(id, "*" + day + "*\n" + daySchedRender)
             .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
             .parseMode(ParseMode.MarkdownV2);
         return List.of(message);
     }
 
     public List<BaseRequest> send(long id) {
-        return entrySet().stream()
+        return days.entrySet().stream()
             .filter(kv -> !kv.getValue().getLessons().isEmpty())
             .flatMap(kv -> sendDay(id, kv.getKey()).stream())
             .collect(Collectors.toList());
@@ -209,8 +221,8 @@ class GroupSchedule {
     private WeekSchedule oddWeekDays;
 
     public GroupSchedule(EnumMap<Day, DaySchedule> days) {
-        evenWeekDays = new WeekSchedule();
-        oddWeekDays = new WeekSchedule();
+        EnumMap<Day, DaySchedule> evenMap = new EnumMap<>(Day.class);
+        EnumMap<Day, DaySchedule> oddMap = new EnumMap<>(Day.class);
 
         for (Map.Entry<Day, DaySchedule> entry : days.entrySet()) {
             Day day = entry.getKey();
@@ -222,9 +234,12 @@ class GroupSchedule {
                 case 2: even.add(lesson); break;
                 }
             }
-            evenWeekDays.put(day, new DaySchedule(even));
-            oddWeekDays.put(day, new DaySchedule(odd));
+            evenMap.put(day, new DaySchedule(even));
+            oddMap.put(day, new DaySchedule(odd));
         }
+
+        evenWeekDays = new WeekSchedule(evenMap);
+        oddWeekDays = new WeekSchedule(oddMap);
     }
 
     public WeekSchedule getWeek(String week) throws ScheduleException {
@@ -533,14 +548,11 @@ public class Main {
                             .map(r -> bot.execute(r))
                             .filter(r -> !r.isOk())
                             .findFirst();
-                    } catch (IOException e) {
-                        System.err.println(e);
-                        return Optional.empty();
-                    } catch (ScheduleException|NumberFormatException e) {
-                        return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())))
-                            .filter(r -> !r.isOk());
+                    } catch (IOException | ScheduleException | NumberFormatException e) {
+                        return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())));
                     }
                 })
+            .filter(r -> !r.isOk())
             .ifPresent(r -> System.err.println(r.description()));
     }
 
