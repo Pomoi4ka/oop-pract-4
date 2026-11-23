@@ -11,6 +11,7 @@ import com.pengrad.telegrambot.request.BaseRequest;
 import com.pengrad.telegrambot.model.Update;
 import com.pengrad.telegrambot.model.Message;
 import com.pengrad.telegrambot.model.BotCommand;
+import com.pengrad.telegrambot.model.LinkPreviewOptions;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
@@ -22,6 +23,7 @@ import com.google.gson.JsonDeserializationContext;
 import java.lang.reflect.Type;
 import java.io.IOException;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.Arrays;
 import java.util.List;
 import java.util.ArrayList;
@@ -57,6 +59,20 @@ enum Day {
     Saturday,
     Sunday;
 
+    @Override
+    public String toString() {
+        switch (this) {
+        case Monday: return "Понедельник";
+        case Tuesday: return "Вторник";
+        case Wednesday: return "Среда";
+        case Thursday: return "Четверг";
+        case Friday: return "Пятница";
+        case Saturday: return "Суббота";
+        case Sunday: return "Воскресенье";
+        }
+        return null;
+    }
+
     public static Day fromNumber(int n) {
         switch (n) {
         case 0: return Monday;
@@ -80,22 +96,27 @@ class Lesson {
     private int startTimeSeconds;
     private int endTimeSeconds;
 
-    public Lesson(String name, String room, String url, int week, int startTimeSeconds, int endTimeSeconds) {
+    public Lesson(String name, String room, String url, String subjectType, int week, int startTimeSeconds, int endTimeSeconds) {
         this.name = name;
         this.room = room;
         this.url = url;
+        this.subjectType = subjectType;
         this.week = week;
         this.startTimeSeconds = startTimeSeconds;
         this.endTimeSeconds = endTimeSeconds;
+    }
+
+    private static String markdownAssEscaper(String s) {
+        return s.replaceAll("([_*\\[\\]()~`>#+\\-=|{}.!\\\\])", "\\\\$1");
     }
 
     @Override
     public String toString() {
         StringBuilder sb = new StringBuilder();
         if (room != null && !room.isEmpty())
-            sb.append("Ауд. " + room + " — ");
-        sb.append(name + " " + subjectType);
-        if (url != null) sb.append("([ссылка]("+url+"))");
+            sb.append("Ауд\\. " + markdownAssEscaper(room) + " — ");
+        sb.append(markdownAssEscaper(name) + " " + subjectType);
+        if (url != null) sb.append("\\([ссылка]("+url+")\\)");
         return sb.toString();
     }
 
@@ -260,7 +281,12 @@ public class Main {
             .stream()
             .findFirst()
             .flatMap(e -> Optional.ofNullable(commands.get(e)))
-            .ifPresent(c -> c.executor.run(message).forEach(r -> bot.execute(r)));
+            .flatMap(c -> c.executor
+                       .run(message).stream()
+                       .map(r -> bot.execute(r))
+                       .filter(r -> !r.isOk())
+                       .findFirst())
+            .ifPresent(r -> System.err.println(r.description()));
     }
 
     private int processUpdates(List<Update> updates) {
@@ -288,11 +314,12 @@ public class Main {
                         return List.of(new SendMessage(msg.chat().id(), "Week number is expected to be either \"1\" or \"2\""));
                     }
 
-                    return Arrays.asList(week.entrySet().stream()
-                                         .filter(kv -> !kv.getValue().getLessons().isEmpty())
-                                         .map(kv -> new SendMessage(msg.chat().id(), "**" + kv.getKey() + "**\n" + kv.getValue())
-                                              .parseMode(ParseMode.Markdown))
-                                         .toArray(SendMessage[]::new));
+                    return week.entrySet().stream()
+                        .filter(kv -> !kv.getValue().getLessons().isEmpty())
+                        .map(kv -> new SendMessage(msg.chat().id(), "*" + kv.getKey() + "*\n" + kv.getValue())
+                             .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
+                             .parseMode(ParseMode.MarkdownV2))
+                        .collect(Collectors.toList());
                 } catch (IOException|NumberFormatException e) {
                     return List.of(new SendMessage(msg.chat().id(), e.toString()));
                 }
