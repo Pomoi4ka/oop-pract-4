@@ -87,6 +87,19 @@ enum Day {
         return null;
     }
 
+    public static Day fromName(String name) {
+        switch (name) {
+        case "monday": return Monday;
+        case "tuesday": return Tuesday;
+        case "wednesday": return Wednesday;
+        case "thursday": return Thursday;
+        case "friday": return Friday;
+        case "saturday": return Saturday;
+        case "sunday": return Sunday;
+        }
+        return null;
+    }
+
     public static Day fromNumber(int n) {
         switch (n) {
         case 0: return Monday;
@@ -405,6 +418,54 @@ class TomorrowCommand implements CommandExecutor {
     }
 }
 
+class NearLessonCommand implements CommandExecutor {
+    private final ScheduleProvider provider;
+
+    public NearLessonCommand(ScheduleProvider provider) {
+        this.provider = provider;
+    }
+
+    @Override
+    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+        String[] command = msg.text().split(" ");
+        if (command.length < 2)
+            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
+
+        Lesson lesson = provider.getGroupSchedule(Integer.parseInt(command[1]))
+            .getNextLesson(provider.getCurrentSemesterStart());
+        if (lesson == null)
+            return List.of(new SendMessage(msg.chat().id(), "Расписание пустое"));
+
+        return List.of(new SendMessage(msg.chat().id(), lesson.toString())
+                       .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
+                       .parseMode(ParseMode.MarkdownV2));
+    }
+}
+
+class DayCommand implements CommandExecutor {
+    private final ScheduleProvider provider;
+
+    public DayCommand(ScheduleProvider provider) {
+        this.provider = provider;
+    }
+
+    @Override
+    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+        String[] command = msg.text().split(" ");
+        if (command.length < 4)
+            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " day weekNumber groupNumber"));
+
+        Day day = Day.fromName(command[1]);
+        if (day == null)
+            return List.of(new SendMessage(msg.chat().id(), "day expected to be (monday, tuesday, ...)"));
+
+        return provider
+            .getGroupSchedule(command[3])
+            .getWeek(command[2])
+            .sendDay(msg.chat().id(), day);
+    }
+}
+
 public class Main {
     private final Map<String, CommandDescriptor> commands;
     private final TelegramBot bot;
@@ -481,22 +542,10 @@ public class Main {
     }
 
     private void run() {
-        registerCommand("/near_lesson", "Ближайшая пара", (msg) -> {
-                String[] command = msg.text().split(" ");
-                if (command.length < 2)
-                    return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
-
-                Lesson lesson = schedProvider.getGroupSchedule(Integer.parseInt(command[1]))
-                    .getNextLesson(schedProvider.getCurrentSemesterStart());
-                if (lesson == null)
-                    return List.of(new SendMessage(msg.chat().id(), "Расписание пустое"));
-
-                return List.of(new SendMessage(msg.chat().id(), lesson.toString())
-                               .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
-                               .parseMode(ParseMode.MarkdownV2));
-            });
+        registerCommand("/near_lesson", "Ближайшая пара", new NearLessonCommand(schedProvider));
         registerCommand("/all", "Расписание на всю неделю", new AllWeekScheduleCommand(schedProvider));
         registerCommand("/tomorrow", "Расписание на завтра", new TomorrowCommand(schedProvider));
+        registerCommand("/day", "Расписание на день", new DayCommand(schedProvider));
 
         bot.execute(new SetMyCommands(commands
             .entrySet()
