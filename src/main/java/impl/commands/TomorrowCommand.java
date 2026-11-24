@@ -20,15 +20,16 @@ public class TomorrowCommand implements CommandExecutor {
     }
 
     @Override
-    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+        long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 2)
-            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
+            return List.of(new SendMessage(chatId, "syntax: " + command[0] + " groupNumber"));
 
         LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
 
         return provider.getGroupSchedule(Integer.parseInt(command[1]))
             .getWeek(provider.getCurrentSemesterStart(), tomorrow)
-            .sendDay(msg.chat().id(), Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
+            .sendDay(chatId, Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
     }
 }

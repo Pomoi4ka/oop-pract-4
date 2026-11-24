@@ -21,12 +21,13 @@ public class NearLessonCommand implements CommandExecutor {
     }
 
     @Override
-    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+        long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 2)
-            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
+            return List.of(new SendMessage(chatId, "syntax: " + command[0] + " groupNumber"));
 
-        return List.of(new SendMessage(msg.chat().id(),
+        return List.of(new SendMessage(chatId,
                                        provider.getGroupSchedule(Integer.parseInt(command[1]))
                                        .getNextLesson(provider.getCurrentSemesterStart())
                                        .map(l -> l.toString()).orElse("Расписание пустое"))

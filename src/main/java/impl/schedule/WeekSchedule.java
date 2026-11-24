@@ -22,19 +22,19 @@ public class WeekSchedule {
         return days.entrySet();
     }
 
-    public List<BaseRequest> sendDay(long id, Day day) {
+    public List<? extends BaseRequest<?, ?>> sendDay(long id, Day day) {
         DaySchedule daySched = days.get(day);
         String daySchedRender = (daySched == null || daySched.getLessons().isEmpty())
             ? "Нет пар"
             : daySched.toString();
 
-        BaseRequest message = new SendMessage(id, "*" + day + "*\n" + daySchedRender)
+        SendMessage message = new SendMessage(id, "*" + day + "*\n" + daySchedRender)
             .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
             .parseMode(ParseMode.MarkdownV2);
         return List.of(message);
     }
 
-    public List<BaseRequest> send(long id) {
+    public List<? extends BaseRequest<?, ?>> send(long id) {
         return days.entrySet().stream()
             .filter(kv -> !kv.getValue().getLessons().isEmpty())
             .flatMap(kv -> sendDay(id, kv.getKey()).stream())

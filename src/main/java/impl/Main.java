@@ -2,10 +2,8 @@ package impl;
 
 import okhttp3.OkHttpClient;
 import com.pengrad.telegrambot.*;
-import com.pengrad.telegrambot.model.request.ParseMode;
 import com.pengrad.telegrambot.request.SetMyCommands;
 import com.pengrad.telegrambot.request.SendMessage;
-import com.pengrad.telegrambot.request.BaseRequest;
 import com.pengrad.telegrambot.model.Update;
 import com.pengrad.telegrambot.model.Message;
 import com.pengrad.telegrambot.model.BotCommand;
@@ -13,10 +11,8 @@ import com.pengrad.telegrambot.model.LinkPreviewOptions;
 
 import java.io.IOException;
 import java.util.Optional;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.HashMap;
 import java.net.Proxy;
 import java.net.InetSocketAddress;
@@ -79,6 +75,7 @@ public class Main {
     }
 
     private void processMessage(Message message) {
+        long chatId = message.chat().id();
         if (message == null) return;
         String text = message.text();
         if (text == null) return;
@@ -93,7 +90,7 @@ public class Main {
                         .findFirst();
                 } catch (IOException | ScheduleException | NumberFormatException e) {
                     System.err.println("command error: " + e);
-                    return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())));
+                    return Optional.of(bot.execute(new SendMessage(chatId, "Ошибка: " + e.getMessage())));
                 }
             })
             .filter(r -> !r.isOk())

@@ -20,18 +20,19 @@ public class DayCommand implements CommandExecutor {
     }
 
     @Override
-    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+        long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 4)
-            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " day weekNumber groupNumber"));
+            return List.of(new SendMessage(chatId, "syntax: " + command[0] + " day weekNumber groupNumber"));
 
         Day day = Day.fromName(command[1]);
         if (day == null)
-            return List.of(new SendMessage(msg.chat().id(), "day expected to be (monday, tuesday, ...)"));
+            return List.of(new SendMessage(chatId, "day expected to be (monday, tuesday, ...)"));
 
         return provider
             .getGroupSchedule(command[3])
             .getWeek(command[2])
-            .sendDay(msg.chat().id(), day);
+            .sendDay(chatId, day);
     }
 }

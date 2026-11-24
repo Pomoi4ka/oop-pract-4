@@ -18,14 +18,15 @@ public class AllWeekScheduleCommand implements CommandExecutor {
     }
 
     @Override
-    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+        long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 3)
-            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " weekNumber groupNumber"));
+            return List.of(new SendMessage(chatId, "syntax: " + command[0] + " weekNumber groupNumber"));
 
         return provider
             .getGroupSchedule(command[2])
             .getWeek(command[1])
-            .send(msg.chat().id());
+            .send(chatId);
     }
 }

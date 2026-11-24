@@ -9,5 +9,5 @@ import com.pengrad.telegrambot.request.BaseRequest;
 import impl.schedule.ScheduleException;
 
 public interface CommandExecutor {
-    public List<BaseRequest> run(Message message) throws IOException, ScheduleException;
+    public List<? extends BaseRequest<?, ?>> run(Message message) throws IOException, ScheduleException;
 }
