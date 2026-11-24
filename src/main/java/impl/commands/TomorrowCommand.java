@@ -1,0 +1,34 @@
+package impl.commands;
+
+import java.io.IOException;
+import java.util.List;
+import java.time.LocalDateTime;
+
+import com.pengrad.telegrambot.model.Message;
+import com.pengrad.telegrambot.request.BaseRequest;
+import com.pengrad.telegrambot.request.SendMessage;
+
+import impl.schedule.ScheduleException;
+import impl.schedule.ScheduleProvider;
+import impl.schedule.Day;
+
+public class TomorrowCommand implements CommandExecutor {
+    private final ScheduleProvider provider;
+
+    public TomorrowCommand(ScheduleProvider provider) {
+        this.provider = provider;
+    }
+
+    @Override
+    public List<BaseRequest> run(Message msg) throws IOException, ScheduleException {
+        String[] command = msg.text().split(" ");
+        if (command.length < 2)
+            return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
+
+        LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
+
+        return provider.getGroupSchedule(Integer.parseInt(command[1]))
+            .getWeek(provider.getCurrentSemesterStart(), tomorrow)
+            .sendDay(msg.chat().id(), Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
+    }
+}
