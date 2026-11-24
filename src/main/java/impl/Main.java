@@ -275,7 +275,6 @@ class GroupSchedule {
         long nowPosInWeek = nowSec % weekSec;
         int  week = 2 - getWeekNumber(semesterStart, now);
 
-        System.out.println(nowSec);
         WeekSchedule[] cycle = new WeekSchedule[] { evenWeekDays, oddWeekDays };
 
         for (int weekOffset = 0; weekOffset < 3; weekOffset++) {
@@ -283,13 +282,9 @@ class GroupSchedule {
             WeekSchedule ws = cycle[(weekOffset + week)&1];
             Optional<Lesson> found = ws.entrySet().stream()
                 .flatMap(kv -> kv.getValue().getLessons().stream()
-                         .filter(l -> {
-                                 long start = weekOffsetForLambda * weekSec
-                                     + kv.getKey().ordinal() * 86400L
-                                     + l.getStartTimeSecs();
-                                 System.out.println(l + " " + start + " " + nowPosInWeek);
-                                 return start > nowPosInWeek;
-                             }))
+                         .filter(l -> weekOffsetForLambda * weekSec
+                                 + kv.getKey().ordinal() * 86400L
+                                 + l.getStartTimeSecs() > nowPosInWeek))
                 .findFirst();
             if (found.isPresent()) return found;
         }
