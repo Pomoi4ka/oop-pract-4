@@ -351,10 +351,22 @@ class ScheduleRequester implements ScheduleProvider {
     private final OkHttpClient client;
     private final Gson gson;
 
-    LocalDateTime semesterStart;
-    LocalDateTime semesterEnd;
+    private LocalDateTime semesterStart;
+    private LocalDateTime semesterEnd;
 
-    // TODO: cache
+    private class Cache extends LinkedHashMap<Integer, GroupSchedule> {
+        private static final int CACHE_CAPACITY = 10;
+
+        public Cache() {
+            super(CACHE_CAPACITY, 0.75f, true);
+        }
+
+        protected boolean removeEldestEntry(Map.Entry eldest) {
+            return size() > CACHE_CAPACITY;
+        }
+    }
+
+    private Cache scheduleCache;
 
     public ScheduleRequester() {
         gson = new GsonBuilder()
@@ -362,6 +374,7 @@ class ScheduleRequester implements ScheduleProvider {
             .registerTypeAdapter(Lesson.class, new LessonDeserializer())
             .create();
         client = new OkHttpClient();
+        scheduleCache = new Cache();
     }
 
     private void updateCurrentSemesterInfo() throws ScheduleException, IOException {
@@ -400,8 +413,7 @@ class ScheduleRequester implements ScheduleProvider {
         return semesterStart;
     }
 
-    @Override
-    public GroupSchedule getGroupSchedule(int group) throws ScheduleException, IOException {
+    private GroupSchedule fetchGroupSchedule(int group) throws ScheduleException, IOException {
         Map<Integer, GroupSchedule> sched;
         Request request = new Request.Builder()
             .url("https://digital.etu.ru/api/mobile/schedule?groupNumber=" + group)
@@ -415,6 +427,15 @@ class ScheduleRequester implements ScheduleProvider {
         GroupSchedule groupSched = sched.get(group);
         if (groupSched == null) throw new ScheduleException("no such group " + group);
         return groupSched;
+    }
+
+    @Override
+    public GroupSchedule getGroupSchedule(int group) throws ScheduleException, IOException {
+        GroupSchedule gs = scheduleCache.get(group);
+        if (gs != null) return gs;
+        gs = fetchGroupSchedule(group);
+        scheduleCache.put(group, gs);
+        return gs;
     }
 }
 
