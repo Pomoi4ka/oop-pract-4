@@ -268,27 +268,32 @@ class GroupSchedule {
         return getWeek(getWeekNumber(semesterStart, at));
     }
 
-    public Lesson getNextLesson(LocalDateTime semesterStart) {
+    public Optional<Lesson> getNextLesson(LocalDateTime semesterStart) {
         LocalDateTime now = LocalDateTime.now();
-        // TODO: fix this
-        int second = now.toLocalTime().toSecondOfDay() + (2 - getWeekNumber(semesterStart))*86400*7;
-        Optional<Lesson> nextLesson;
+        long nowSec = Duration.between(semesterStart, now).getSeconds();
+        long weekSec = 7L * 86400L;
+        long nowPosInWeek = nowSec % weekSec;
+        int  week = 2 - getWeekNumber(semesterStart, now);
 
-        BiFunction<WeekSchedule, Integer, Optional<Lesson>> lessonSelector = (x, weekSecond) -> x.entrySet()
-            .stream()
-            .map(kv -> kv.getValue().getLessons()
-                 .stream()
-                 .filter(l -> second < kv.getKey().ordinal()*86400 + l.getStartTimeSecs() + weekSecond*86400*7)
-                 .findFirst())
-            .filter(z -> z.isPresent())
-            .map(y -> y.get())
-            .findFirst();
+        System.out.println(nowSec);
+        WeekSchedule[] cycle = new WeekSchedule[] { evenWeekDays, oddWeekDays };
 
-        nextLesson = lessonSelector.apply(evenWeekDays, 0);
-        if (nextLesson.isPresent()) return nextLesson.get();
-        nextLesson = lessonSelector.apply(oddWeekDays, 1);
-        if (nextLesson.isPresent()) return nextLesson.get();
-        return null;
+        for (int weekOffset = 0; weekOffset < 3; weekOffset++) {
+            final int weekOffsetForLambda = weekOffset;
+            WeekSchedule ws = cycle[(weekOffset + week)&1];
+            Optional<Lesson> found = ws.entrySet().stream()
+                .flatMap(kv -> kv.getValue().getLessons().stream()
+                         .filter(l -> {
+                                 long start = weekOffsetForLambda * weekSec
+                                     + kv.getKey().ordinal() * 86400L
+                                     + l.getStartTimeSecs();
+                                 System.out.println(l + " " + start + " " + nowPosInWeek);
+                                 return start > nowPosInWeek;
+                             }))
+                .findFirst();
+            if (found.isPresent()) return found;
+        }
+        return Optional.empty();
     }
 
     @Override
@@ -377,9 +382,7 @@ class ScheduleRequester implements ScheduleProvider {
         if (startDateJson == null) throw new ScheduleException("API changed");
         if (!startDateJson.isString()) throw new ScheduleException("API changed");
         try {
-            return OffsetDateTime.parse(startDateJson.getAsString())
-                .atZoneSameInstant(ZoneId.of("Europe/Moscow"))
-                .toLocalDateTime();
+            return OffsetDateTime.parse(startDateJson.getAsString()).toLocalDateTime();
         } catch (java.time.format.DateTimeParseException e) {
             throw new ScheduleException("API changed", e);
         }
@@ -457,12 +460,10 @@ class NearLessonCommand implements CommandExecutor {
         if (command.length < 2)
             return List.of(new SendMessage(msg.chat().id(), "syntax: " + command[0] + " groupNumber"));
 
-        Lesson lesson = provider.getGroupSchedule(Integer.parseInt(command[1]))
-            .getNextLesson(provider.getCurrentSemesterStart());
-        if (lesson == null)
-            return List.of(new SendMessage(msg.chat().id(), "Расписание пустое"));
-
-        return List.of(new SendMessage(msg.chat().id(), lesson.toString())
+        return List.of(new SendMessage(msg.chat().id(),
+                                       provider.getGroupSchedule(Integer.parseInt(command[1]))
+                                       .getNextLesson(provider.getCurrentSemesterStart())
+                                       .map(l -> l.toString()).orElse("Расписание пустое"))
                        .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
                        .parseMode(ParseMode.MarkdownV2));
     }
@@ -542,16 +543,17 @@ public class Main {
             .findFirst()
             .flatMap(e -> Optional.ofNullable(commands.get(e)))
             .flatMap(c -> {
-                    try {
-                        return c.executor.run(message)
-                            .stream()
-                            .map(r -> bot.execute(r))
-                            .filter(r -> !r.isOk())
-                            .findFirst();
-                    } catch (IOException | ScheduleException | NumberFormatException e) {
-                        return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())));
-                    }
-                })
+                try {
+                    return c.executor.run(message)
+                        .stream()
+                        .map(r -> bot.execute(r))
+                        .filter(r -> !r.isOk())
+                        .findFirst();
+                } catch (IOException | ScheduleException | NumberFormatException e) {
+                    System.err.println("command error: " + e);
+                    return Optional.of(bot.execute(new SendMessage(message.chat().id(), "Ошибка: " + e.getMessage())));
+                }
+            })
             .filter(r -> !r.isOk())
             .ifPresent(r -> System.err.println(r.description()));
     }
