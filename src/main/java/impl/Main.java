@@ -351,6 +351,9 @@ class ScheduleRequester implements ScheduleProvider {
     private final OkHttpClient client;
     private final Gson gson;
 
+    LocalDateTime semesterStart;
+    LocalDateTime semesterEnd;
+
     // TODO: cache
 
     public ScheduleRequester() {
@@ -361,8 +364,7 @@ class ScheduleRequester implements ScheduleProvider {
         client = new OkHttpClient();
     }
 
-    @Override
-    public LocalDateTime getCurrentSemesterStart() throws ScheduleException, IOException {
+    private void updateCurrentSemesterInfo() throws ScheduleException, IOException {
         Request request = new Request.Builder()
             .url("https://digital.etu.ru/api/mobile/semester?season=current&year=current&scheduleId=publicated")
             .build();
@@ -376,11 +378,26 @@ class ScheduleRequester implements ScheduleProvider {
         JsonPrimitive startDateJson = jsonBody.getAsJsonPrimitive("startDate");
         if (startDateJson == null) throw new ScheduleException("API changed");
         if (!startDateJson.isString()) throw new ScheduleException("API changed");
+        JsonPrimitive endDateJson = jsonBody.getAsJsonPrimitive("endDate");
+        if (endDateJson == null) throw new ScheduleException("API changed");
+        if (!endDateJson.isString()) throw new ScheduleException("API changed");
         try {
-            return OffsetDateTime.parse(startDateJson.getAsString()).toLocalDateTime();
+            semesterStart = OffsetDateTime.parse(startDateJson.getAsString()).toLocalDateTime();
+            semesterEnd = OffsetDateTime.parse(endDateJson.getAsString()).toLocalDateTime();
         } catch (java.time.format.DateTimeParseException e) {
             throw new ScheduleException("API changed", e);
         }
+    }
+
+    @Override
+    public LocalDateTime getCurrentSemesterStart() throws ScheduleException, IOException {
+        if (semesterStart == null || semesterEnd == null)
+            updateCurrentSemesterInfo();
+
+        if (LocalDateTime.now().isAfter(semesterEnd))
+            updateCurrentSemesterInfo();
+
+        return semesterStart;
     }
 
     @Override
