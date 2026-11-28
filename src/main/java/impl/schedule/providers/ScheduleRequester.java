@@ -54,15 +54,19 @@ public class ScheduleRequester implements ScheduleProvider {
         scheduleCache = new Cache();
     }
 
-    private void updateCurrentSemesterInfo() throws ScheduleException, IOException {
+    private void updateCurrentSemesterInfo() throws ScheduleException {
         Request request = new Request.Builder()
             .url("https://digital.etu.ru/api/mobile/semester?season=current&year=current&scheduleId=publicated")
             .build();
 
         JsonObject jsonBody;
 
-        try (Response response = client.newCall(request).execute()) {
-            jsonBody = gson.fromJson(response.body().string(), JsonObject.class);
+        try {
+            try (Response response = client.newCall(request).execute()) {
+                jsonBody = gson.fromJson(response.body().string(), JsonObject.class);
+            }
+        } catch (IOException e) {
+            throw new ScheduleException("Service error", e);
         }
 
         JsonPrimitive startDateJson = jsonBody.getAsJsonPrimitive("startDate");
@@ -80,7 +84,7 @@ public class ScheduleRequester implements ScheduleProvider {
     }
 
     @Override
-    public LocalDateTime getCurrentSemesterStart() throws ScheduleException, IOException {
+    public LocalDateTime getCurrentSemesterStart() throws ScheduleException {
         if (semesterStart == null || semesterEnd == null)
             updateCurrentSemesterInfo();
 
@@ -90,15 +94,19 @@ public class ScheduleRequester implements ScheduleProvider {
         return semesterStart;
     }
 
-    private GroupSchedule fetchGroupSchedule(int group) throws ScheduleException, IOException {
+    private GroupSchedule fetchGroupSchedule(int group) throws ScheduleException {
         Map<Integer, GroupSchedule> sched;
         Request request = new Request.Builder()
             .url("https://digital.etu.ru/api/mobile/schedule?groupNumber=" + group)
             .build();
 
-        try (Response response = client.newCall(request).execute()) {
-            Type schedType = new TypeToken<Map<Integer, GroupSchedule>>() {}.getType();
-            sched = gson.fromJson(response.body().string(), schedType);
+        try {
+            try (Response response = client.newCall(request).execute()) {
+                Type schedType = new TypeToken<Map<Integer, GroupSchedule>>() {}.getType();
+                sched = gson.fromJson(response.body().string(), schedType);
+            }
+        } catch (IOException e) {
+            throw new ScheduleException("Service error", e);
         }
 
         GroupSchedule groupSched = sched.get(group);
@@ -107,7 +115,7 @@ public class ScheduleRequester implements ScheduleProvider {
     }
 
     @Override
-    public GroupSchedule getGroupSchedule(int group) throws ScheduleException, IOException {
+    public GroupSchedule getGroupSchedule(int group) throws ScheduleException {
         GroupSchedule gs = scheduleCache.get(group);
         if (gs != null) return gs;
         gs = fetchGroupSchedule(group);

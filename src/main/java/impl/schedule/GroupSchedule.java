@@ -37,7 +37,11 @@ public class GroupSchedule {
     }
 
     public WeekSchedule getWeek(String week) throws ScheduleException {
-        return getWeek(Integer.parseInt(week));
+        try {
+            return getWeek(Integer.parseInt(week));
+        } catch (NumberFormatException e) {
+            throw new ScheduleException("invalid week number " + week);
+        }
     }
 
     public WeekSchedule getWeek(int week) throws ScheduleException {

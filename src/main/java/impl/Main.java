@@ -9,7 +9,6 @@ import com.pengrad.telegrambot.model.Message;
 import com.pengrad.telegrambot.model.BotCommand;
 import com.pengrad.telegrambot.model.LinkPreviewOptions;
 
-import java.io.IOException;
 import java.util.Optional;
 import java.util.List;
 import java.util.Map;
@@ -21,12 +20,13 @@ import java.time.LocalDateTime;
 import java.time.DayOfWeek;
 
 import impl.commands.CommandExecutor;
+import impl.commands.CommandException;
 import impl.commands.CommandDescriptor;
 import impl.commands.AllWeekScheduleCommand;
 import impl.commands.NearLessonCommand;
 import impl.commands.DayCommand;
 import impl.commands.TomorrowCommand;
-import impl.schedule.ScheduleException;
+
 import impl.schedule.ScheduleProvider;
 import impl.schedule.Day;
 import impl.schedule.providers.ScheduleRequester;
@@ -88,9 +88,11 @@ public class Main {
                         .map(r -> bot.execute(r))
                         .filter(r -> !r.isOk())
                         .findFirst();
-                } catch (IOException | ScheduleException | NumberFormatException e) {
+                } catch (CommandException e) {
                     System.err.println("command error: " + e);
-                    return Optional.of(bot.execute(new SendMessage(chatId, "Ошибка: " + e.getMessage())));
+                    String errorMessage = "Ошибка: " + e.getMessage() + "\n"
+                        + "Причина: " + e.getCause().getMessage();
+                    return Optional.of(bot.execute(new SendMessage(chatId, errorMessage)));
                 }
             })
             .filter(r -> !r.isOk())

@@ -21,17 +21,21 @@ public class NearLessonCommand implements CommandExecutor {
     }
 
     @Override
-    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws CommandException {
         long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 2)
             return List.of(new SendMessage(chatId, "syntax: " + command[0] + " groupNumber"));
 
+        try {
         return List.of(new SendMessage(chatId,
                                        provider.getGroupSchedule(Integer.parseInt(command[1]))
                                        .getNextLesson(provider.getCurrentSemesterStartWeekAligned())
                                        .map(l -> l.toString()).orElse("Расписание пустое"))
                        .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
                        .parseMode(ParseMode.MarkdownV2));
+        } catch (NumberFormatException | ScheduleException e) {
+            throw new CommandException("ошибка команды", e);
+        }
     }
 }

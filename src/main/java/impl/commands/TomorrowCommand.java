@@ -1,6 +1,5 @@
 package impl.commands;
 
-import java.io.IOException;
 import java.util.List;
 import java.time.LocalDateTime;
 
@@ -20,7 +19,7 @@ public class TomorrowCommand implements CommandExecutor {
     }
 
     @Override
-    public List<? extends BaseRequest<?, ?>> run(Message msg) throws IOException, ScheduleException {
+    public List<? extends BaseRequest<?, ?>> run(Message msg) throws CommandException {
         long chatId = msg.chat().id();
         String[] command = msg.text().split(" ");
         if (command.length < 2)
@@ -28,8 +27,12 @@ public class TomorrowCommand implements CommandExecutor {
 
         LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
 
-        return provider.getGroupSchedule(Integer.parseInt(command[1]))
-            .getWeek(provider.getCurrentSemesterStartWeekAligned(), tomorrow)
-            .sendDay(chatId, Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
+        try {
+            return provider.getGroupSchedule(Integer.parseInt(command[1]))
+                .getWeek(provider.getCurrentSemesterStartWeekAligned(), tomorrow)
+                .sendDay(chatId, Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
+        } catch (NumberFormatException | ScheduleException e) {
+            throw new CommandException("ошибка команды", e);
+        }
     }
 }
