@@ -29,7 +29,7 @@ public class TomorrowCommand implements CommandExecutor {
         LocalDateTime tomorrow = LocalDateTime.now().plusDays(1);
 
         return provider.getGroupSchedule(Integer.parseInt(command[1]))
-            .getWeek(provider.getCurrentSemesterStart(), tomorrow)
+            .getWeek(provider.getCurrentSemesterStartWeekAligned(), tomorrow)
             .sendDay(chatId, Day.fromDayOfWeek(tomorrow.getDayOfWeek()));
     }
 }

@@ -29,7 +29,7 @@ public class NearLessonCommand implements CommandExecutor {
 
         return List.of(new SendMessage(chatId,
                                        provider.getGroupSchedule(Integer.parseInt(command[1]))
-                                       .getNextLesson(provider.getCurrentSemesterStart())
+                                       .getNextLesson(provider.getCurrentSemesterStartWeekAligned())
                                        .map(l -> l.toString()).orElse("Расписание пустое"))
                        .linkPreviewOptions(new LinkPreviewOptions().isDisabled(true))
                        .parseMode(ParseMode.MarkdownV2));
