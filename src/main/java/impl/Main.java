@@ -26,6 +26,7 @@ import impl.commands.AllWeekScheduleCommand;
 import impl.commands.NearLessonCommand;
 import impl.commands.DayCommand;
 import impl.commands.TomorrowCommand;
+import impl.commands.CalcCommand;
 
 import impl.schedule.ScheduleProvider;
 import impl.schedule.Day;
@@ -113,13 +114,14 @@ public class Main {
         registerCommand("/all", "Расписание на всю неделю", new AllWeekScheduleCommand(schedProvider));
         registerCommand("/tomorrow", "Расписание на завтра", new TomorrowCommand(schedProvider));
         registerCommand("/day", "Расписание на день", new DayCommand(schedProvider));
+        registerCommand("/calc", "Калькулятор", new CalcCommand());
 
-        bot.execute(new SetMyCommands(commands
-            .entrySet()
-            .stream()
-            .map(kv -> new BotCommand(kv.getKey(), kv.getValue().description))
-            .toArray(BotCommand[]::new)));
         bot.setUpdatesListener(this::processUpdates, this::standardErrorHandler);
+        bot.execute(new SetMyCommands(commands
+                    .entrySet()
+                    .stream()
+                    .map(kv -> new BotCommand(kv.getKey(), kv.getValue().description))
+                    .toArray(BotCommand[]::new)));
     }
 
     public static void main(String[] args) {
