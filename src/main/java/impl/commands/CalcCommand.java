@@ -114,7 +114,7 @@ public class CalcCommand implements CommandExecutor {
                 char op = content.charAt(pos);
                 if (op == ')') break;
                 int opPrecedence = operatorPrecedence(op);
-                if (opPrecedence < precedenceClimbingValue) break;
+                if (opPrecedence <= precedenceClimbingValue) break;
                 pos++;
                 lhs = new BinOp(op, lhs, parseBinop(opPrecedence));
             }
